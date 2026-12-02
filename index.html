@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bat-Signal – ruchome ASCII</title>
+<style>
+/* Celowo ciemna scena (Gotham nocą): tokeny są takie same w obu motywach. */
+:root{--bg:#070a10;--fg:#dfe8f5;--dim:#8da0bb;--accent:#f2cd37;--btn:#111925;--line:#2a3a52;color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#070a10;--fg:#dfe8f5;--dim:#8da0bb;--accent:#f2cd37;--btn:#111925;--line:#2a3a52}}
+:root[data-theme="dark"]{--bg:#070a10;--fg:#dfe8f5;--dim:#8da0bb;--accent:#f2cd37;--btn:#111925;--line:#2a3a52}
+html,body{height:100%;margin:0;background:var(--bg);overflow:hidden}
+canvas{display:block;width:100%;height:100%}
+.hud{position:fixed;left:0;right:0;top:0;padding:calc(14px + env(safe-area-inset-top,0px)) 18px 0;color:var(--dim);font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;pointer-events:none}
+.hud b{color:var(--accent);font-weight:600;font-size:15px;margin-right:10px}
+.ctl{position:fixed;left:0;right:0;bottom:0;display:flex;gap:10px;justify-content:center;flex-wrap:wrap;padding:12px 12px calc(16px + env(safe-area-inset-bottom,0px))}
+button{font:14px ui-monospace,Menlo,Consolas,monospace;color:var(--fg);background:var(--btn);border:1px solid var(--line);border-radius:6px;padding:9px 14px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud"><b>Bat-Signal</b>fanowski projekt, bez związku z LEGO i DC. Klik w scenę wywołuje piorun.</div>
+<div class="ctl">
+  <button id="b1">Złóż / rozproś</button>
+  <button id="b2">Styl: klocki</button>
+  <button id="b3">Piorun</button>
+</div>
+<script>
+(()=>{
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const FONT='ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace';
+const Y=['#F2CD37','#FAC80A','#F8D32C','#E3B300'],YL=['#FFE680','#FFE15A','#FFEE99','#F5CF4A'];
+const COOL=['rgba(110,130,170,.35)','rgba(125,150,195,.5)','rgba(150,172,212,.62)','rgba(190,206,236,.75)'];
+const WARM=['rgba(242,205,55,.28)','rgba(242,205,55,.42)','rgba(250,214,80,.58)','rgba(255,230,120,.75)'];
+const CL=['.',':','+','#'],OC=['#','@','%','#'];
+const POLY=[[0,-12],[4,-12],[6,-24],[10,-13],[16,-14],[28,-20],[42,-18],[52,-7],[46,4],[40,0],[35,12],[29,6],[22,16],[15,9],[9,10],[5,17],[2,13],[0,20]];
+const PH=[{d:5},{d:5.5},{d:7},{d:2.4}]; // roj, składanie, trzymanie, rozpad
+const rnd=(a,b)=>a+Math.random()*(b-a), ease=x=>x*x*(3-2*x);
+let W,H,cw,ch,cols,rows,cx,cy,rx,ry,r0,font;
+let ovalM,batM,thrO,thrB,cIdx,ovalCells,batCells,P=[],rain=[],bolt=[];
+let style='lego',phase=1,pt=3,f=0,flash=0,nextBolt=6,t=0,last=0;
+
+function setup(){
+  const dpr=Math.min(devicePixelRatio||1,2);
+  W=innerWidth;H=innerHeight;
+  cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+  cw=Math.max(7,Math.min(13,Math.floor(W/100)));ch=cw*2;
+  cols=Math.floor(W/cw);rows=Math.floor(H/ch);
+  let fs=cw/0.6;ctx.font=fs+'px '+FONT;fs*=cw/ctx.measureText('M').width;font=fs+'px '+FONT;
+  const s=Math.min(cols*0.64/150,rows*0.55/50);
+  cx=cols/2;cy=rows*0.45;rx=75*s;ry=25*s;r0=cy+ry*0.85;
+  const oc=document.createElement('canvas');oc.width=cols;oc.height=rows;
+  const o=oc.getContext('2d',{willReadFrequently:true});
+  o.fillStyle='#000';o.beginPath();o.ellipse(cx,cy,rx,ry,0,0,Math.PI*2);o.fill();
+  const od=o.getImageData(0,0,cols,rows).data;o.clearRect(0,0,cols,rows);
+  const pts=POLY.concat(POLY.slice(1,-1).reverse().map(([x,y])=>[-x,y]));
+  o.beginPath();pts.forEach(([x,y],i)=>{const px=cx+x*s,py=cy+y*s*0.5;i?o.lineTo(px,py):o.moveTo(px,py)});o.closePath();o.fill();
+  const bd=o.getImageData(0,0,cols,rows).data,n=cols*rows;
+  ovalM=new Uint8Array(n);batM=new Uint8Array(n);thrO=new Float32Array(n);thrB=new Float32Array(n);cIdx=new Uint8Array(n);
+  ovalCells=[];batCells=[];
+  for(let i=0;i<n;i++){
+    thrO[i]=Math.random();thrB[i]=Math.random();cIdx[i]=Math.random()*4|0;
+    if(bd[i*4+3]>128){batM[i]=1;batCells.push(i)}else if(od[i*4+3]>128){ovalM[i]=1;ovalCells.push(i)}
+  }
+  const tg=batCells.slice().sort(()=>Math.random()-.5),N=Math.min(650,Math.max(60,tg.length));
+  P=[];for(let i=0;i<N;i++){const k=tg[i%tg.length]||0;
+    P.push({x:rnd(0,cols),y:rnd(0,rows),vx:0,vy:0,tx:k%cols,ty:(k/cols)|0,d:rnd(0,.45),ph:rnd(0,6.28),sp:rnd(.7,1.3)})}
+  rain=[];for(let i=0;i<Math.floor(cols*.35);i++)rain.push({x:rnd(0,cols+10),y:rnd(0,rows),v:rnd(18,34)});
+}
+function next(i){
+  phase=i%4;pt=0;
+  if(phase===3){P.forEach(p=>{p.vx+=rnd(-32,32);p.vy+=rnd(-16,16)});strike()}
+}
+function strike(){
+  flash=1;bolt=[];let x=rnd(cols*.12,cols*.88);
+  for(let r=0;r<rows*.62;r++){const nx=x+rnd(-1.4,1.4);bolt.push([Math.round(x),r,nx>x+.4?'\\':nx<x-.4?'/':'|']);x=nx}
+}
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000||.016);last=now;t+=dt;pt+=dt;
+  if(pt>=PH[phase].d)next(phase+1);
+  const prog=pt/PH[phase].d;
+  f=phase===0?0:phase===1?ease(prog):phase===2?1:1-ease(Math.min(1,prog*1.6));
+  nextBolt-=dt;if(nextBolt<0){strike();nextBolt=rnd(6,12)}
+  flash=Math.max(0,flash-dt*3.2);
+  // fizyka roju
+  for(const p of P){
+    const sk=phase===1?Math.max(0,Math.min(1,prog*1.5-p.d)):phase===2?1:0;
+    const a=Math.sin(p.x*.06+t*.6)*1.6+Math.cos(p.y*.1-t*.45)*1.6+p.ph*.1,sp=11*p.sp;
+    p.vx+=((1-sk)*(Math.cos(a)*sp-p.vx)*2.5+sk*((p.tx-p.x)*16-p.vx*8))*dt;
+    p.vy+=((1-sk)*(Math.sin(a)*sp*.5-p.vy)*2.5+sk*((p.ty-p.y)*16-p.vy*8))*dt;
+    p.x+=p.vx*dt;p.y+=p.vy*dt;p.sk=sk;
+    if(sk<.05){if(p.x<0)p.x+=cols;if(p.x>=cols)p.x-=cols;if(p.y<0)p.y+=rows;if(p.y>=rows)p.y-=rows}
+  }
+  draw();requestAnimationFrame(frame);
+}
+function draw(){
+  const b=7+flash*34|0;
+  ctx.fillStyle=`rgb(${b},${b+3},${b+10})`;ctx.fillRect(0,0,W,H);
+  ctx.font=font;ctx.textAlign='center';ctx.textBaseline='middle';
+  const bg=(i)=>(ovalM[i]&&f>thrO[i]*.6)||(batM[i]&&f>.4+.55*thrB[i]);
+  // chmury + snop światła
+  let cur='';
+  for(let r=0;r<rows;r++){
+    const tt=r>r0?(r-r0)/(rows-r0):-1,hw=tt>=0?rx*.7*(1-tt)+3*tt:0;
+    for(let c=0;c<cols;c++){
+      const i=r*cols+c;if(bg(i))continue;
+      let v=(Math.sin(c*.09+t*.35)+Math.sin(r*.23-t*.22+c*.04)+Math.sin((c+r*2)*.05+t*.12))/6+.5;
+      v=Math.max(0,(v-.42)*1.8);
+      let bm=0;if(tt>=0){const d=Math.abs(c-cx);if(d<hw)bm=(1-d/hw)*(1-.5*tt)*f}
+      const lv=Math.min(4,((v*(.55+flash*.6)+bm*.8)*5)|0);if(!lv)continue;
+      const col=(bm>.18?WARM:COOL)[lv-1];
+      if(col!==cur){ctx.fillStyle=col;cur=col}
+      ctx.fillText(CL[lv-1],c*cw+cw/2,r*ch+ch/2);
+    }
+  }
+  // owal (żółte klocki) i nietoperz (ciemne klocki lub negatyw w ASCII)
+  const lego=style==='lego';
+  for(const i of ovalCells){
+    if(f<=thrO[i]*.6)continue;
+    const c=i%cols,r=(i/cols)|0,k=cIdx[i];
+    ctx.globalAlpha=.82+.18*Math.sin(t*2.2+(c+r)*.12);
+    if(lego){plate(c,r,Y[k],YL[k])}
+    else{ctx.fillStyle=Y[k];ctx.fillText(OC[k],c*cw+cw/2,r*ch+ch/2)}
+  }
+  ctx.globalAlpha=1;
+  if(lego)for(const i of batCells){if(f>.4+.55*thrB[i])plate(i%cols,(i/cols)|0,'#12151c','#272d3a')}
+  // nietoperze w locie
+  ctx.fillStyle='rgba(223,232,245,.92)';
+  for(const p of P){
+    const x=Math.round(p.x),y=Math.round(p.y);if(x<0||y<0||x>=cols||y>=rows)continue;
+    if(p.sk>.97&&bg(y*cols+x))continue;
+    ctx.fillText(Math.sin(t*14+p.ph)>0?'^':'v',x*cw+cw/2,y*ch+ch/2);
+  }
+  // deszcz
+  ctx.fillStyle='rgba(150,172,210,.35)';
+  for(const d of rain){
+    d.y+=d.v*(1/60);d.x-=d.v*(1/60)*.35;
+    if(d.y>=rows||d.x<0){d.y=rnd(-4,0);d.x=rnd(0,cols+10)}
+    ctx.fillText('/',Math.round(d.x)*cw+cw/2,Math.round(d.y)*ch+ch/2);
+  }
+  // piorun
+  if(flash>.45){ctx.fillStyle='rgba(235,242,255,.95)';for(const [c,r,g] of bolt)ctx.fillText(g,c*cw+cw/2,r*ch+ch/2)}
+}
+function plate(c,r,col,hi){
+  const x=c*cw,y=r*ch;
+  ctx.fillStyle=col;ctx.fillRect(x+.5,y+.5,cw-1,ch-1);
+  ctx.fillStyle=hi;ctx.beginPath();
+  ctx.arc(x+cw/2,y+ch*.25,cw*.27,0,6.283);ctx.arc(x+cw/2,y+ch*.75,cw*.27,0,6.283);ctx.fill();
+}
+document.getElementById('b1').onclick=()=>next(phase===1||phase===2?3:1);
+document.getElementById('b2').onclick=e=>{style=style==='lego'?'ascii':'lego';e.target.textContent='Styl: '+(style==='lego'?'klocki':'czyste ASCII')};
+document.getElementById('b3').onclick=strike;
+cv.addEventListener('click',strike);
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(setup,150)});
+setup();requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
